@@ -21,8 +21,8 @@
     const put = (img, d) => { if (img && d) img.src = d.src; };
     put($('#bedBack'), SAHNE.bed);
     put($('#bedFront'), SAHNE.bedFront);
-    put(bowlEl.querySelector('.bowl-full'), SAHNE.bowlFull);
-    put(bowlEl.querySelector('.bowl-empty'), SAHNE.bowlEmpty);
+    bowlEl.querySelectorAll('.bowl-full').forEach((img) => put(img, SAHNE.bowlFull));     // kabın arka ve ön yarısı
+    bowlEl.querySelectorAll('.bowl-empty').forEach((img) => put(img, SAHNE.bowlEmpty));
     put(yarnEl.querySelector('img'), SAHNE.yarn);
     put(menuEl.querySelector('[data-act="yarn"] img'), SAHNE.yarn);
     put(menuEl.querySelector('[data-act="food"] img'), SAHNE.bowlFull);
@@ -39,6 +39,7 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const sign = (v) => (v < 0 ? -1 : 1);
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false;
 
   // ---- oda perspektifi ----
   // Kedi zeminde iki eksende gezer: x (yatay) ve z (derinlik; 0 = ön, 1 = arka duvarın dibi).
@@ -106,6 +107,7 @@
       im.src = d.src;
       im.style.width = d.w + 'px'; im.style.height = d.h + 'px';
       im.style.marginLeft = (-d.w / 2) + 'px';
+      im.style.opacity = '0';
       im.decode && im.decode().catch(() => {});
       catEl.appendChild(im);
       sprites[name] = im;
@@ -113,7 +115,7 @@
   }
   // Kareler ayakta duran kediyi gösterir; çömelmiş, havada ya da oyun kovalıyorken
   // tuhaf durur → o durumlarda daralma dönüşü kullanılır.
-  const NO_SPRITE_POSES = ['crouch', 'lookup', 'bat', 'eat', 'sleep', 'groom', 'land', 'happy'];
+  const NO_SPRITE_POSES = ['crouch', 'lookup', 'bat', 'eat', 'sleep', 'groom', 'land', 'happy', 'sit', 'loaf', 'stretch', 'knead', 'chase'];
   function canBackTurn() {
     if (!DONUS || cat.y < 0 || cat.mode === 'play' || cat.mode === 'laser') return false;
     for (const p of NO_SPRITE_POSES) if (posed(p)) return false;
@@ -126,7 +128,7 @@
   const FACE_DUR = 0.36;          // yan → ön geçişi (sn)
   function canFace() {
     if (!sprites.front || cat.mode !== 'idle' || cat.y < 0) return false;
-    for (const p of ['crouch', 'lookup', 'bat', 'eat', 'sleep', 'groom', 'land']) if (posed(p)) return false;
+    for (const p of ['crouch', 'lookup', 'bat', 'eat', 'sleep', 'groom', 'land', 'stretch', 'knead', 'chase']) if (posed(p)) return false;
     return true;
   }
   function lookAtMe(ms) {
@@ -143,6 +145,8 @@
 
   const pose = (name, on = true) => catEl.classList.toggle(name, on);
   const posed = (name) => catEl.classList.contains(name);
+  // boşta pozları (3D kedi): oturma, ekmek gibi uzanma, gerinme, yoğurma, kuyruk kovalama
+  const IDLE_POSES = ['sit', 'loaf', 'stretch', 'knead', 'chase'];
 
   // z verilmezse ön sıraya (oyunlar, mama orada)
   function walkTo(x, speed = 30, cb = null, z = 0) {
@@ -356,7 +360,8 @@
     bowlEl.classList.add('on', 'full');
     cat.mode = 'food';
     later(450, () => {
-      walkTo(bowlX - MOUTH_DX * S0, 48, () => {
+      const mouthDX = (window.__cat3d && window.__cat3d.ready && window.__cat3d.mouthDX) || MOUTH_DX;   // 3D kedinin ağzı
+      walkTo(bowlX - mouthDX * S0, 48, () => {
         if (cat.mode !== 'food') return;
         cat.dir = 1;
         cat.mode = 'eat';
@@ -438,6 +443,12 @@
       nest.classList.add('dim');
     }, BED.z);
   }
+  // uyurken arada bir rüya görür
+  const DREAMS = ['💭🐟', '💭🧶', '💭🦋', '💭🥛'];
+  (function dreamLoop() {
+    if (cat.mode === 'sleep' && !bubbleOn && Math.random() < 0.6) bubble(DREAMS[Math.floor(Math.random() * DREAMS.length)], 2200);
+    setTimeout(dreamLoop, rand(24000, 45000));
+  })();
   function wake() {
     if (cat.mode === 'tobed') { stopWalk(); cat.mode = 'idle'; menuBtn('sleep', false); return; }
     if (cat.mode !== 'sleep') return;
@@ -457,7 +468,7 @@
     if (cat.mode === 'tobed') menuBtn('sleep', false);
     if (cat.mode !== 'sleep') cat.mode = 'idle';
     stopWalk();
-    for (const p of ['eat', 'crouch', 'lookup', 'bat', 'groom', 'happy']) pose(p, false);
+    for (const p of ['eat', 'crouch', 'lookup', 'bat', 'groom', 'happy', ...IDLE_POSES]) pose(p, false);
     cat.busyUntil = 0;
   }
 
@@ -467,6 +478,34 @@
   let nextWander = performance.now() + 3500;
   let nextNag = performance.now() + 20000;
   function isNight() { const h = new Date().getHours(); return h >= 0 && h < 7; }
+
+  // boşta pozları (yalnızca 3D kedide var; IDLE_POSES yukarıda): süre dolunca kalkar,
+  // başka bir etkinlik başlarsa endActivities() hepsini kaldırır.
+  function idlePose(name, ms, after) {
+    stopWalk();
+    pose(name);
+    nextWander = now + ms + rand(700, 1600);
+    later(ms, () => { pose(name, false); after && after(); });
+  }
+  // uzanmak, yoğurmak, oturmak için çoğu zaman halıya gider (halı: esyalar.js)
+  function onRug(fn) {
+    const E = window.__esya;
+    if (!E || E.onRug(cat.x, cat.z) || Math.random() < 0.25) { fn(); return; }
+    const p = E.rugSpot();
+    walkTo(p.x, rand(22, 28), () => { if (cat.mode === 'idle') fn(); }, p.z);
+  }
+  function idleRest() {
+    const r = Math.random();
+    if (r < 0.3) onRug(() => {
+      const ms = rand(4500, 9000);
+      idlePose('sit', ms);
+      if (Math.random() < 0.45) later(rand(1200, ms - 2200), () => lookAtMe(1900));   // otururken dönüp sana bakar
+    });
+    else if (r < 0.52) onRug(() => idlePose('loaf', rand(8000, 15000)));
+    else if (r < 0.7) idlePose('stretch', 3300);
+    else if (r < 0.85) onRug(() => idlePose('knead', rand(3000, 4600)));
+    else idlePose('chase', rand(2200, 3200), () => { if (Math.random() < 0.5) bubble('başım döndü 💫', 1500); });
+  }
 
   function idleThink() {
     if (cat.target != null || now < nextWander) {
@@ -484,14 +523,15 @@
       if (Math.random() < 0.6) { sleep(); return; }
     }
     const r = Math.random();
-    if (r < 0.55) {
+    if (r < 0.5) {
       // çoğunlukla öne yakın, arada bir odanın gerisine
       const z = Math.random() < 0.6 ? rand(0, 0.3) : rand(0.3, 0.75);
       walkTo(rand(xMinAt(z), xMaxAt(z)), rand(24, 34), null, z);
     }
-    else if (r < 0.75) cat.dir *= -1;
-    else if (r < 0.85) { pose('lookup'); later(1400, () => pose('lookup', false)); }
-    else if (r < 0.92) { jump(-150); }
+    else if (window.__cat3d && window.__cat3d.ready && r < 0.75) idleRest();
+    else if (Math.random() < 0.45) cat.dir *= -1;
+    else if (Math.random() < 0.55) { pose('lookup'); later(1400, () => pose('lookup', false)); }
+    else if (Math.random() < 0.45) { jump(-150); }
     else { stopWalk(); pose('groom'); nextWander = now + 4200; later(2600, () => pose('groom', false)); }
   }
 
@@ -520,7 +560,7 @@
   // ====================================================
   // Kare hızı duruma göre: hareket varken 60, boşta 30, uykuda 15.
   // 120 Hz (ProMotion) ekranlarda da en fazla 60 çizilir.
-  const BUSY_POSES = ['walk', 'happy', 'crouch', 'bat', 'groom', 'eat', 'land', 'lookup', 'blink', 'twitch'];
+  const BUSY_POSES = ['walk', 'happy', 'crouch', 'bat', 'groom', 'eat', 'land', 'lookup', 'blink', 'twitch', 'stretch', 'knead', 'chase'];
   let rigBusy = true;
   function targetFps() {
     if (rigBusy || dragging || laser.on || yarn.on || cat.target != null || cat.v > 0 || turn.t < 1 || face.p > 0 || cat.y < 0 || cat.vy !== 0) return 60;
@@ -593,7 +633,8 @@
         const cb = cat.onArrive; cat.onArrive = null; cb && cb();
       } else if (Math.abs(dx) > 3 && sign(dx) !== cat.dir && Math.abs(dx) / dist > 0.3) {
         if (cat.v < 12) cat.dir = sign(dx);              // yavaşladıysa dön
-      } else if (turn.t > (turn.kind === 'back' ? BACK_WALK_AT : 0.55)) {   // dönüş bitmeye yakın yürümeye başla
+      } else if (turn.t > (turn.kind === 'back' ? BACK_WALK_AT : 0.55)   // dönüş bitmeye yakın yürümeye başla
+        && (!window.__cat3d || window.__cat3d.aligned(dx / dist, dz / dist))) {   // 3D kedi önce o yöne dönsün
         want = Math.max(8, Math.min(cat.speed, Math.sqrt(2 * ARRIVE * dist)));
         ux = dx / dist; uz = dz / dist;
       }
@@ -627,6 +668,10 @@
       turn.from = turn.s; turn.to = cat.dir; turn.t = 0;
       turn.kind = back ? 'back' : 'squash';
       turn.dur = back ? BACK_TURN_DUR : TURN_DUR;
+      if (reducedMotion) {
+        turn.s = turn.to;
+        turn.t = 1;
+      }
     }
     // dönüş sırasında oyun başlarsa / kedi çömelirse kareli dönüşü bırak
     if (turn.kind === 'back' && turn.t < 1 && !canBackTurn()) turn.kind = 'squash';
@@ -639,7 +684,7 @@
     // sana bakma: istenirse yavaşça döner, süre bitince / başka iş başlayınca geri döner
     const wantFace = now < face.until && canFace() && turn.t >= 1;
     if (turn.t < 1) face.p = 0;
-    face.p = clamp(face.p + (wantFace ? 1 : -1) * dt / FACE_DUR, 0, 1);
+    face.p = reducedMotion ? (wantFace ? 1 : 0) : clamp(face.p + (wantFace ? 1 : -1) * dt / FACE_DUR, 0, 1);
 
     // laser her durumda kendi süresini kontrol eder (başka bir etkinlik modu değiştirse bile)
     if (laser.on && cat.mode !== 'laser') stopLaser();
@@ -653,32 +698,68 @@
     // çiz: kedi kutusu patilerin olduğu noktadan, derinliğe göre ölçeklenir
     const cs = scaleAt(cat.z), fy = footY(cat.z);
     setStyle(catEl, 'transform', `translate(${(cat.x - CAT_W / 2).toFixed(2)}px, ${(fy - CAT_H + cat.y * cs).toFixed(2)}px) scale(${cs.toFixed(4)})`);
-    // dönüşte en dar hâlde bile %22 genişlikte kalır (çizgiye dönüşmesin); ortada hafif çömelme
+    // yön değişirken gövde daralır, görünüm değişimi çapraz geçişle gizlenir
     let sx, sy = 1, shadowW, frameName = null, frameDir = 1;
+    let frameLayers = [], innerOpacity = 1;
     if (turn.kind === 'back' && turn.t < 1) {
-      // yan (hafif daralır) → arka-3/4 → arka → arka-3/4 (ayna) → yan (ayna, genişler)
+      // Beş görünüm arasında çapraz geçiş: yan → arka-3/4 → arka → arka-3/4 → yan.
       const t = turn.t, f = turn.from > 0 ? 1 : -1;
-      if (t < 0.14)      { sx = f * (1 - 0.18 * (t / 0.14)); shadowW = 1 - 0.15 * (t / 0.14); }
-      else if (t < 0.38) { frameName = 'back34'; frameDir = f; shadowW = 0.75; }
-      else if (t < 0.62) { frameName = 'back'; shadowW = 0.6; }
-      else if (t < 0.86) { frameName = 'back34'; frameDir = -f; shadowW = 0.75; }
-      else               { const k = (t - 0.86) / 0.14; sx = -f * (0.82 + 0.18 * k); shadowW = 0.85 + 0.15 * k; }
-      if (frameName) sy = 1 - 0.025 * Math.sin(Math.PI * (t - 0.14) / 0.72);   // ortada hafif çökme
+      const states = [
+        { name: null, dir: f },
+        { name: 'back34', dir: f },
+        { name: 'back', dir: 1 },
+        { name: 'back34', dir: -f },
+        { name: null, dir: -f },
+      ];
+      const segment = Math.min(3, Math.floor(t * 4));
+      const local = clamp((t - segment * 0.25) / 0.25, 0, 1);
+      const mix = local * local * (3 - 2 * local);
+      const a = states[segment], b = states[segment + 1];
+      const profileAspect = 0.94;
+      const backAspect = sprites.back ? DONUS.back.w / DONUS.back.h : 0.38;
+      const projectedAspect = backAspect + (profileAspect - backAspect) * Math.abs(Math.cos(Math.PI * t));
+      const profileScale = projectedAspect / profileAspect;
+      const addLayer = (state, opacity) => {
+        if (!state.name || opacity < 0.001) return;
+        const view = DONUS[state.name];
+        const nativeAspect = view ? view.w / view.h : projectedAspect;
+        frameLayers.push({
+          name: state.name,
+          dir: state.dir,
+          opacity,
+          scaleX: projectedAspect / nativeAspect,
+        });
+      };
+      innerOpacity = (a.name ? 0 : 1 - mix) + (b.name ? 0 : mix);
+      const profileDir = segment < 2 ? f : -f;
+      sx = profileDir * profileScale;
+      shadowW = profileScale;
+      addLayer(a, 1 - mix);
+      addLayer(b, mix);
+      sy = 1 - 0.025 * Math.sin(Math.PI * t);   // dönüş ortasında hafifçe alçalır
     } else {
       const tm = Math.abs(turn.s), mid = turn.t < 1 ? Math.sin(Math.PI * turn.t) : 0;
-      sx = (turn.s < 0 || (turn.s === 0 && turn.to < 0) ? -1 : 1) * (0.22 + 0.78 * tm);
+      sx = (turn.s < 0 || (turn.s === 0 && turn.to < 0) ? -1 : 1) * (0.12 + 0.88 * tm);
       sy = 1 - 0.05 * mid;
-      shadowW = 0.8 + 0.2 * tm;
+      shadowW = 0.7 + 0.3 * tm;
     }
     // sana bakma: yan görünüş daralır → ön görünüş genişleyerek gelir (ve tersi)
     let fx = 1, rot = 0;
     if (face.p > 0 && !(turn.kind === 'back' && turn.t < 1)) {
       const e = face.p * face.p * (3 - 2 * face.p);
-      if (e < 0.5) { sx = cat.dir * (1 - 0.8 * e); sy = 1; frameName = null; }
-      else {
-        const ts = now / 1000;
-        frameName = 'front'; frameDir = 1;
-        fx = 0.6 + 0.4 * (e - 0.5) / 0.5;
+      const frontAspect = DONUS.front ? DONUS.front.w / DONUS.front.h : 0.4;
+      const projectedAspect = frontAspect + (0.94 - frontAspect) * (1 - e);
+      const frontMix = clamp((e - 0.4) / 0.2, 0, 1);
+      const easedFrontMix = frontMix * frontMix * (3 - 2 * frontMix);
+      sx = cat.dir * (projectedAspect / 0.94);
+      innerOpacity = 1 - easedFrontMix;
+      frameLayers = easedFrontMix > 0.001
+        ? [{ name: 'front', dir: 1, opacity: easedFrontMix, scaleX: projectedAspect / frontAspect }]
+        : [];
+      frameName = easedFrontMix > 0.999 ? 'front' : null;
+      const ts = now / 1000;
+      if (e > 0.5) {
+        frameDir = 1;
         sy = 1 + 0.012 * Math.sin(ts * 2 * Math.PI / 3.3);              // nefes
         rot = posed('happy') ? 2.2 * Math.sin(ts * 3.4) * e : 0;        // mırlarken hafif sallanma
       }
@@ -696,14 +777,23 @@
       rot = 2.4 * Math.sin(ph * Math.PI);
       sy = 1 - 0.02 * Math.abs(Math.cos(ph * Math.PI));
       shadowW = frameName === 'back' ? 0.6 : 0.75;
+      innerOpacity = 0;
+      frameLayers = [{ name: frameName, dir: frameDir, opacity: 1, scaleX: 1 }];
     }
-    // kare gösterilirken iskeletli kedi gizlenir (çizilmeye devam eder, geri dönüşte hazır olsun)
-    setStyle(catInner, 'visibility', frameName ? 'hidden' : 'visible');
-    if (!frameName) setStyle(catInner, 'transform', `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`);
+    if (frameName && frameLayers.length === 0) {
+      frameLayers = [{ name: frameName, dir: frameDir, opacity: 1, scaleX: 1 }];
+      innerOpacity = 0;
+    }
+    // Görünümler dönüş boyunca çapraz karışır; iskelet arka planda çizilmeye devam eder.
+    setStyle(catInner, 'visibility', innerOpacity > 0.001 ? 'visible' : 'hidden');
+    setStyle(catInner, 'opacity', innerOpacity.toFixed(3));
+    setStyle(catInner, 'transform', `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`);
     for (const name in sprites) {
-      const on = name === frameName;
+      const layer = frameLayers.find((item) => item.name === name);
+      const on = !!layer && layer.opacity > 0.001;
       setStyle(sprites[name], 'display', on ? 'block' : 'none');
-      if (on) setStyle(sprites[name], 'transform', `translateY(${ty.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${(frameDir * fx).toFixed(3)}, ${sy.toFixed(3)})`);
+      setStyle(sprites[name], 'opacity', on ? layer.opacity.toFixed(3) : '0');
+      if (on) setStyle(sprites[name], 'transform', `translateY(${ty.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${(layer.dir * fx * layer.scaleX).toFixed(3)}, ${sy.toFixed(3)})`);
     }
     rigBusy = window.__catTick ? !!window.__catTick(dt) : false;
     const sh = 1 + cat.y / 90;
@@ -726,6 +816,7 @@
   //  GİRDİ: tıklama / sürükleme / menü
   // ====================================================
   let down = null, dragging = false, menuOpen = false;
+  let locked = false;          // konumu sabitle (ayarlar): sürükleme pencereyi taşımaz
 
   nest.addEventListener('pointerdown', (e) => {
     kick();
@@ -747,16 +838,17 @@
     if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
       dragging = true;
       if (menuOpen) setMenu(false);
-      api && api.dragStart();
+      if (locked) bubble('konumum sabit 📌', 1300);
+      else api && api.dragStart();
     }
-    if (dragging) api && api.dragMove();
+    if (dragging && !locked) api && api.dragMove();
   });
   nest.addEventListener('pointerleave', () => { laser.visible = false; });
   nest.addEventListener('pointerup', (e) => {
     if (!down) return;
     const t = down.target;
     down = null;
-    if (dragging) { dragging = false; api && api.dragEnd(); return; }
+    if (dragging) { dragging = false; !locked && api && api.dragEnd(); return; }
     touch();
     // lazer açıkken tıklamak lazeri kapatır (menüye ulaşılamadığı için tek çıkış yolu buydu)
     if (laser.on) { stopLaser(); stopWalk(); bubble('oyun bitti 🐾', 1400); return; }
@@ -798,7 +890,7 @@
       b.classList.toggle('active', Math.abs(parseFloat(b.dataset.scale) - s) < 0.01));
   }
   function openSettings() { settingsEl.classList.add('open'); }
-  function closeSettings() { settingsEl.classList.remove('open'); }
+  function closeSettings() { settingsEl.classList.remove('open'); resetQuit(); }
   settingsEl.querySelector('.st-close').addEventListener('click', closeSettings);
   settingsEl.querySelectorAll('[data-scale]').forEach((b) => b.addEventListener('click', async () => {
     const s = parseFloat(b.dataset.scale);
@@ -811,6 +903,38 @@
   if (api && api.onScale) api.onScale(markScale);
   markScale(1);
   api && api.onBlur(closeSettings);
+
+  // konumu sabitle
+  const lockBtn = settingsEl.querySelector('.st-lock');
+  function markLocked(on) { locked = !!on; lockBtn.setAttribute('aria-pressed', String(locked)); }
+  lockBtn.addEventListener('click', async () => {
+    markLocked(!locked);
+    if (api && api.setLocked) markLocked(await api.setLocked(locked));
+  });
+  if (api && api.getLocked) api.getLocked().then(markLocked);
+  if (api && api.onLocked) api.onLocked(markLocked);
+
+  // kapat: ilk dokunuş "emin misin?" diye sorar; 3 sn içinde ikincisi uygulamadan çıkar
+  const quitBtn = settingsEl.querySelector('.st-quit');
+  const quitText = quitBtn && quitBtn.querySelector('.st-quit-text');
+  let quitT = null;
+  function resetQuit() {
+    if (!quitBtn) return;
+    clearTimeout(quitT); quitT = null;
+    quitBtn.classList.remove('confirm');
+    quitText.textContent = 'Kediciği kapat';
+  }
+  if (quitBtn) quitBtn.addEventListener('click', () => {
+    if (!quitBtn.classList.contains('confirm')) {
+      quitBtn.classList.add('confirm');
+      quitText.textContent = 'Emin misin?';
+      quitT = setTimeout(resetQuit, 3000);
+      return;
+    }
+    closeSettings();
+    bubble('görüşürüz 👋', 1400);
+    setTimeout(() => { if (api && api.quit) api.quit(); else window.close(); }, 1000);
+  });
 
   // active: düğme basılı görünür (uyku düğmesinde ay yerine güneş çıkar; bkz. style.css)
   function menuBtn(act, active) {
@@ -851,5 +975,6 @@
   }, 900);
 
   // test için dışarı aç
-  window.__kedi = { cat, turn, face, lookAtMe, yarn, laser, store, dropYarn, feed, startLaser, stopLaser, sleep, wake, purr, setMenu, bubble };
+  window.__kedi = { cat, turn, face, lookAtMe, yarn, laser, store, dropYarn, feed, startLaser, stopLaser, sleep, wake, purr, setMenu, bubble,
+    room: { NEST, footY, scaleAt } };   // 3D kedi (kedi/rig3d.js) aynı oda perspektifini kullanır
 })();

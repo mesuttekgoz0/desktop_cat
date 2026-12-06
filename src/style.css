@@ -69,6 +69,9 @@ html, body {
   transform-origin: 32px 64px; }   /* derinlik ölçeği patilerden */
 /* dönüş cat.js'de kare kare çiziliyor; pivot = gövde ortası, patiler (alt kenar) yerde kalır */
 #catInner { width: 100%; height: 100%; transform-origin: 50% 100%; }
+/* 3D kedi (kedi/rig3d.js) hazır olunca 2D kedi ve gölgesi gizlenir; #cat kutusu
+   tıklama/sevme alanı ve poz sınıflarının taşıyıcısı olarak kalır */
+.cat3d #catInner, .cat3d .turn-sprite, .cat3d #shadow { visibility: hidden !important; }
 /* arkadan dönüş kareleri: patiler yuvanın zeminine, gövde ortası kedinin x'ine hizalı */
 .turn-sprite {
   position: absolute; left: 32px; bottom: 0;
@@ -209,13 +212,19 @@ html, body {
 #yarn img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 .6px .6px rgba(160,60,90,.35)); }
 
 /* ================= MAMA ================= */
+/* #bowl kendi katman bağlamını kurmaz (z-index/opacity/transform yok): iki yarısı odada
+   kediyle aynı sıraya girer. Arka yarı kedinin arkasında, ön kenar (iç halkanın alt yayından
+   aşağısı) önünde; böylece kedi başını kabın içine sokar, kabın arkasına düşmez. */
 #bowl {
-  position: absolute; bottom: 8px; z-index: 3; left: 0; width: 24px; height: 17.6px; margin-left: -12px;
-  opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .35s;
+  position: absolute; bottom: 8px; left: 0; width: 24px; height: 17.6px; margin-left: -12px;
   pointer-events: none;
 }
-#bowl.on { opacity: 1; transform: translateY(0); }
-#bowl img { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(70,90,130,.25)); }
+.bowl-layer { position: absolute; inset: 0; opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .35s; }
+.bowl-back { z-index: 1; }
+.bowl-front { z-index: 3; clip-path: polygon(-9.5% 27.3%, 10.0% 27.3%, 10.8% 31.0%, 13.0% 34.6%, 16.7% 38.0%, 21.7% 40.9%, 27.8% 43.3%, 34.7% 45.0%, 42.2% 46.1%, 50.0% 46.5%, 57.8% 46.1%, 65.3% 45.0%, 72.2% 43.3%, 78.3% 40.9%, 83.3% 38.0%, 87.0% 34.6%, 89.2% 31.0%, 90.0% 27.3%, 109.5% 27.3%, 109.5% 116.9%, -9.5% 116.9%); }
+#bowl.on .bowl-layer { opacity: 1; transform: translateY(0); }
+#bowl img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bowl-back img { filter: drop-shadow(0 1px 1px rgba(70,90,130,.25)); }
 #bowl .bowl-full { transition: opacity .8s; }
 #bowl:not(.full) .bowl-full { opacity: 0; }
 
@@ -312,7 +321,7 @@ html, body {
 /* ================= AYARLAR ================= */
 #settings {
   position: absolute; top: 0; left: 0; width: 140px; height: 140px;
-  border-radius: 34px; padding: 12px 14px 14px;
+  border-radius: 34px; padding: 10px 12px 10px;
   background: rgba(255, 250, 246, .94);
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   box-shadow: inset 0 0 0 2.5px rgba(255,255,255,.85);
@@ -332,22 +341,85 @@ html, body {
   background: #f6e3da; color: #8a5a48; font-size: 10px; line-height: 20px; cursor: pointer;
 }
 .st-close:hover { background: #f1d3c6; }
-.st-label { font-size: 10px; font-weight: 700; color: #a07a68; margin: 6px 0 4px 4px; letter-spacing: .02em; }
-.st-sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.st-sizes button {
-  min-width: 0; height: 34px; border: none; border-radius: 12px; padding: 4px 2px 3px;
+/* her ayar aynı boyda bir satır: solda adı, sağda denetimi. Yeni ayarlar alta eklenir. */
+.st-row {
+  flex: none; margin-top: 5px; height: 23px; border: none; border-radius: 9px; padding: 0 6px 0 8px;
   background: #fff; color: #5a3d30;
   box-shadow: 0 1px 2px rgba(120,70,50,.15), inset 0 0 0 1.5px #f6e0d5;
   font: inherit; font-size: 9.5px; font-weight: 700; line-height: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
   transition: background .15s, box-shadow .15s, transform .1s;
 }
-.st-sizes button:hover { background: #fff6f1; }
-.st-sizes button:active { transform: scale(.96); }
+button.st-row { cursor: pointer; }
+button.st-row:hover { background: #fff6f1; }
+button.st-row:active { transform: scale(.97); }
+.st-head + .st-row { margin-top: 6px; }
+
+/* boyut: dört küçük kare, büyüdükçe içindeki işaret büyür (adı üstüne gelince görünür) */
+.st-size { padding-right: 3px; }
+.st-sizes { display: flex; gap: 2px; }
+.st-sizes button {
+  flex: none; width: 17px; height: 17px; border: none; border-radius: 6px; padding: 0;
+  background: #fbefe8; display: grid; place-items: center; cursor: pointer;
+  transition: background .15s, box-shadow .15s, transform .1s;
+}
+.st-sizes button:hover { background: #f8e2d7; }
+.st-sizes button:active { transform: scale(.92); }
 .st-sizes button i {
-  flex: none; width: 13px; height: 13px; border-radius: 4px;
+  width: 11px; height: 11px; border-radius: 3px;
   background: #f7b267; transform: scale(var(--s)); opacity: .85;
 }
-.st-sizes button.active { background: #ffe8ee; box-shadow: inset 0 0 0 2px #f4839f; }
+.st-sizes button.active { background: #ffe8ee; box-shadow: inset 0 0 0 1.5px #f4839f; }
 .st-sizes button.active i { background: #f4839f; opacity: 1; }
+.st-sizes button:focus-visible, button.st-row:focus-visible, .st-close:focus-visible { outline: 2px solid #f4839f; outline-offset: 1px; }
+
+/* konumu sabitle: açıkken pencere sürüklenmez (main.js) */
+.st-switch {
+  position: relative; flex: none; width: 21px; height: 12px; border-radius: 6px;
+  background: #ecd6cb; transition: background .18s;
+}
+.st-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 1px rgba(120,70,50,.25); transition: transform .18s;
+}
+.st-lock[aria-pressed="true"] { background: #ffe8ee; box-shadow: inset 0 0 0 2px #f4839f; }
+.st-lock[aria-pressed="true"] .st-switch { background: #f4839f; }
+.st-lock[aria-pressed="true"] .st-switch::after { transform: translateX(9px); }
+
+/* kapat: iki dokunuşla (ilki "emin misin?" diye sorar) uygulamadan çıkar */
+.st-quit { color: #b85a66; }
+.st-power { flex: none; width: 11px; height: 11px; margin-right: 1px; }
+.st-quit.confirm { background: #ffe3e6; box-shadow: inset 0 0 0 2px #e98493; color: #a8404f; }
+.st-quit.confirm:hover { background: #ffd9de; }
+
+/* ================= EŞYALAR (esyalar.js) ================= */
+/* halı, saat ve ışıklar: saate göre üç katman, odayla aynı hızda geçiş yapar */
+.esya { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 3s ease; }
+.esya canvas { position: absolute; left: 0; top: 0; }
+.esya-clock { position: absolute; }
+.esya.glow { mix-blend-mode: screen; }          /* yanan ampuller duvarı aydınlatır */
+#nest[data-time="day"]   .esya[data-t="day"],
+#nest[data-time="dusk"]  .esya[data-t="dusk"],
+#nest[data-time="night"] .esya[data-t="night"] { opacity: 1; }
+#nest[data-time="dusk"]  .esya.glow[data-t="dusk"] { opacity: .6; }   /* akşam kısık */
+
+/* ================= ORTAM (ortam.js) ================= */
+/* pencereden giren ışık: zemindeki leke (yatağın ve kedinin altında) ve havadaki huzme
+   (kedinin üstünde, balonların altında). Saate göre odayla aynı hızda geçiş yapar. */
+.ortam { position: absolute; left: 0; top: 0; width: 140px; height: 140px; pointer-events: none;
+  opacity: 0; transition: opacity 3s ease; mix-blend-mode: screen; }
+.ortam.floor { z-index: 0; }
+#nest[data-time="day"]   .ortam[data-t="day"],
+#nest[data-time="dusk"]  .ortam[data-t="dusk"],
+#nest[data-time="night"] .ortam[data-t="night"] { opacity: 1; }
+.ortam-air { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.ortam-air .mote {
+  position: absolute; left: -1px; top: -1px; width: 1.5px; height: 1.5px; border-radius: 50%;
+  background: rgba(255, 252, 236, .95); box-shadow: 0 0 2px rgba(255, 244, 210, .9);
+  opacity: 0; will-change: transform, opacity; display: none;
+}
+.ortam-air.motes-on .mote { display: block; }
+/* yatak zemine oturur: altında yumuşak bir temas gölgesi */
+.ortam-bed { position: absolute; z-index: 0; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(110,60,40,.34) 45%, rgba(110,60,40,.14) 75%, rgba(110,60,40,0)); }
+#nest[data-time="night"] .ortam-bed { opacity: .75; }

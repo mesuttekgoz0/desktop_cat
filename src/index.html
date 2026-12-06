@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>Kedicik</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -19,8 +19,11 @@
     <div id="shadow" class="shadow"></div>
     <div id="yarnShadow" class="shadow small"></div>
 
-    <!-- mama kabı -->
-    <div id="bowl"><img class="bowl-empty" alt=""><img class="bowl-full" alt=""></div>
+    <!-- mama kabı: arka yarısı kedinin arkasında, ön kenarı önünde; kedi kafasını kabın içine sokar -->
+    <div id="bowl">
+      <div class="bowl-layer bowl-back"><img class="bowl-empty" alt=""><img class="bowl-full" alt=""></div>
+      <div class="bowl-layer bowl-front"><img class="bowl-empty" alt=""><img class="bowl-full" alt=""></div>
+    </div>
 
     <!-- kedi -->
     <div id="cat" class="cat">
@@ -111,13 +114,23 @@
       <span>Ayarlar</span>
       <button class="st-close" title="Kapat">✕</button>
     </div>
-    <div class="st-label">Boyut</div>
-    <div class="st-sizes">
-      <button data-scale="0.8"><i style="--s:.55"></i>Küçük</button>
-      <button data-scale="1"><i style="--s:.7"></i>Normal</button>
-      <button data-scale="1.3"><i style="--s:.85"></i>Büyük</button>
-      <button data-scale="1.6"><i style="--s:1"></i>Dev</button>
+    <!-- her ayar tek satır (aynı yükseklikte); yeni ayarlar alta eklenebilir -->
+    <div class="st-row st-size">
+      <span>Boyut</span>
+      <div class="st-sizes" role="group" aria-label="Boyut">
+        <button data-scale="0.8" title="Küçük" aria-label="Küçük"><i style="--s:.45"></i></button>
+        <button data-scale="1" title="Normal" aria-label="Normal"><i style="--s:.62"></i></button>
+        <button data-scale="1.3" title="Büyük" aria-label="Büyük"><i style="--s:.8"></i></button>
+        <button data-scale="1.6" title="Dev" aria-label="Dev"><i style="--s:1"></i></button>
+      </div>
     </div>
+    <button class="st-row st-lock" aria-pressed="false" title="Açıkken kedinin evi sürüklenerek taşınamaz">
+      <span>Konumu sabitle</span><i class="st-switch"></i>
+    </button>
+    <button class="st-row st-quit" title="Kedicik'i kapatır (menü çubuğundaki Çıkış ile aynı)">
+      <span class="st-quit-text">Kediciği kapat</span>
+      <svg class="st-power" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.4v4.1M3.4 3.1a3.7 3.7 0 1 0 5.2 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
   </div>
 </div>
 
@@ -127,5 +140,13 @@
 <script src="kedi/donus-veri.js"></script>
 <script src="kedi/sahne-veri.js"></script>
 <script src="cat.js"></script>
+<!-- ortam: pencereden giren ışık, huzme, toz, yatak gölgesi (3D kedi ışığı buradan sorar) -->
+<script src="ortam.js"></script>
+<!-- eşyalar: halı, duvar saati, akşam/gece yanan ışıklar -->
+<script src="esyalar.js"></script>
+<!-- 3D kedi: hazır olunca 2D kediyi gizleyip yerine geçer (yüklenemezse 2D kedi kalır).
+     three.js dokuyu blob: adresinden okur; CSP'deki blob: bunun için. -->
+<script src="kedi/kedi3d-veri.js"></script>
+<script type="module" src="kedi/rig3d.js"></script>
 </body>
 </html>

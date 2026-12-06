@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <!-- GLTFLoader dokuyu blob: adresinden okur; bu yüzden connect-src/img-src'ye blob: eklendi -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Kedicik — 3D deneme</title>
+  <style>
+    :root { --z: 3; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 18px; display: flex; gap: 22px; align-items: flex-start;
+      background: #2b2420; color: #f3e6da;
+      font: 13px/1.4 "Segoe UI", system-ui, sans-serif; user-select: none;
+    }
+    /* yuva uygulamadakiyle aynı 140px; ekranda --z kat büyütülür */
+    #frame { width: calc(140px * var(--z)); height: calc(140px * var(--z)); flex: none; }
+    #nest {
+      position: relative; width: 140px; height: 140px; transform: scale(var(--z)); transform-origin: 0 0;
+      border-radius: 34px; overflow: hidden; isolation: isolate; background: #f6dccb; cursor: grab;
+    }
+    #nest.dragging { cursor: grabbing; }
+    .room { position: absolute; inset: 0; z-index: -1; background-size: cover; background-position: center;
+      opacity: 0; transition: opacity 1s ease; }
+    #nest[data-time="day"] .room[data-t="day"], #nest[data-time="dusk"] .room[data-t="dusk"],
+    #nest[data-time="night"] .room[data-t="night"] { opacity: 1; }
+    #nest::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 20; pointer-events: none;
+      box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.5), inset 0 0 14px rgba(120,70,50,.10); }
+    .bed { position: absolute; pointer-events: none; }
+    #gl { position: absolute; left: 0; top: 0; width: 140px; height: 140px; z-index: 2; pointer-events: none; }
+    /* siluet konturu: kedinin dış hattına ince kahverengi çizgi */
+    #gl.outline-sil { filter:
+      drop-shadow(.45px 0 0 #76472a) drop-shadow(-.45px 0 0 #76472a)
+      drop-shadow(0 .45px 0 #76472a) drop-shadow(0 -.45px 0 #76472a); }
+
+    #panel { display: grid; gap: 12px; min-width: 260px; }
+    .row { display: grid; gap: 5px; }
+    .row > span { color: #c9b4a2; font-size: 12px; }
+    .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+    .seg button {
+      border: 1px solid #6b5444; background: #3a302a; color: #f3e6da; border-radius: 7px;
+      padding: 5px 10px; font: inherit; cursor: pointer;
+    }
+    .seg button[aria-pressed="true"] { background: #e8a25e; border-color: #e8a25e; color: #2b2420; }
+    input[type=range] { width: 100%; accent-color: #e8a25e; }
+    #info { color: #a8927f; font-size: 12px; max-width: 280px; }
+  </style>
+</head>
+<body>
+  <div id="frame">
+    <div id="nest" data-time="day">
+      <div class="room" data-t="day"></div><div class="room" data-t="dusk"></div><div class="room" data-t="night"></div>
+      <img id="bedBack" class="bed" alt="">
+      <canvas id="gl"></canvas>
+    </div>
+  </div>
+
+  <div id="panel">
+    <div class="row"><span>Kedi</span>
+      <div class="seg" data-key="mode">
+        <button data-v="spin">Döndür</button><button data-v="walk">Gezsin</button>
+      </div></div>
+    <div class="row"><span>Saat</span>
+      <div class="seg" data-key="time">
+        <button data-v="day">Gündüz</button><button data-v="dusk">Akşam</button><button data-v="night">Gece</button>
+      </div></div>
+    <div class="row"><span>Gölgelendirme</span>
+      <div class="seg" data-key="shade">
+        <button data-v="toon">Çizgi film</button><button data-v="soft">Yumuşak</button><button data-v="flat">Düz renk</button>
+      </div></div>
+    <div class="row"><span>Kontur</span>
+      <div class="seg" data-key="outline">
+        <button data-v="sil">Dış hat</button><button data-v="hull">3D</button><button data-v="none">Yok</button>
+      </div></div>
+    <div class="row"><span>Yakınlaştırma (1× = uygulamadaki gerçek boy)</span>
+      <div class="seg" data-key="zoom">
+        <button data-v="1">1×</button><button data-v="2">2×</button><button data-v="3">3×</button><button data-v="4">4×</button>
+      </div></div>
+    <div class="row"><span>Kedi boyu: <b id="sizeV"></b></span><input id="size" type="range" min="0.6" max="1.4" step="0.02"></div>
+    <div class="row"><span>Kamera eğimi: <b id="tiltV"></b></span><input id="tilt" type="range" min="0" max="35" step="1"></div>
+    <div id="info">Döndür modunda kediyi fareyle sürükleyerek çevir.<br>
+      Bacaklar henüz hareket etmiyor: iskelet ve animasyon sonraki adım.</div>
+  </div>
+
+  <script src="../src/kedi/sahne-veri.js"></script>
+  <script src="../src/kedi/kedi3d-veri.js"></script>
+  <script type="module" src="oda-3d.js"></script>
+</body>
+</html>

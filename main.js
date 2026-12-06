@@ -19,6 +19,7 @@ let menuSide = 'right';
 let drag = null;
 let scale = 1;
 let onTop = false;   // false: masaüstünde, diğer pencerelerin arkasında (bileşen gibi)
+let locked = false;  // konumu sabitle: açıkken sürükleyerek taşınamaz
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nestPx = () => Math.round(NEST * scale);
@@ -34,10 +35,11 @@ function loadSettings() {
     const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
     if (typeof s.scale === 'number') scale = clamp(s.scale, 0.6, 2);
     if (typeof s.onTop === 'boolean') onTop = s.onTop;
+    if (typeof s.locked === 'boolean') locked = s.locked;
   } catch (_) {}
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ scale, onTop })); } catch (_) {}
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ scale, onTop, locked })); } catch (_) {}
 }
 
 // Varsayılan: masaüstü bileşeni gibi davranır, diğer pencerelerin arkasında kalır.
@@ -140,6 +142,21 @@ function applyScale(s) {
 ipcMain.handle('get-scale', () => scale);
 ipcMain.handle('set-scale', (_e, s) => applyScale(s));
 
+// --- konumu sabitle (ayarlar paneli ve menü çubuğu ikonu) ---
+function setLocked(on) {
+  locked = !!on;
+  saveSettings();
+  if (locked) drag = null;
+  if (win) win.webContents.send('locked', locked);
+  rebuildTray();
+  return locked;
+}
+ipcMain.handle('get-locked', () => locked);
+ipcMain.handle('set-locked', (_e, on) => setLocked(on));
+
+// --- ayarlar panelindeki "Kediciği kapat" (menü çubuğundaki Çıkış ile aynı) ---
+ipcMain.on('quit', () => app.quit());
+
 // --- menü açılınca pencereyi genişlet ---
 ipcMain.handle('menu', (_e, open) => {
   if (!win) return 'right';
@@ -161,7 +178,7 @@ ipcMain.handle('menu', (_e, open) => {
 
 // --- sürükleme (imleç konumunu ana süreçten okuyoruz, DPI sorunu olmasın) ---
 ipcMain.on('drag-start', () => {
-  if (!win) return;
+  if (!win || locked) return;
   const [wx, wy] = win.getPosition();
   drag = { mouse: screen.getCursorScreenPoint(), wx, wy };
 });
@@ -183,6 +200,7 @@ function createTray() {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Kediyi göster / gizle', click: () => { if (!win) return; win.isVisible() ? win.hide() : reveal(); } },
       { label: 'Köşeye getir', click: () => { if (!win) return; const p = defaultPos(); win.setPosition(p.x, p.y); savePos(); reveal(); } },
+      { label: 'Konumu sabitle', type: 'checkbox', checked: locked, click: (item) => setLocked(item.checked) },
       { label: 'Her zaman üstte', type: 'checkbox', checked: onTop, click: (item) => { onTop = item.checked; saveSettings(); applyOnTop(); reveal(); rebuildTray(); } },
       {
         label: 'Boyut',

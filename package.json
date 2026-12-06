@@ -8,12 +8,14 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "deneme": "electron deneme/baslat.js",
     "dist:mac": "electron-builder --mac --publish never",
     "dist:win": "electron-builder --win portable --publish never"
   },
   "devDependencies": {
     "electron": "^45.3.0",
-    "electron-builder": "^26.0.0"
+    "electron-builder": "^26.0.0",
+    "three": "^0.187.0"
   },
   "build": {
     "appId": "com.mesut.kedicik",
@@ -28,10 +30,15 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["arm64"]
+          "arch": [
+            "arm64"
+          ]
         }
       ],
-      "electronLanguages": ["tr", "en"],
+      "electronLanguages": [
+        "tr",
+        "en"
+      ],
       "category": "public.app-category.entertainment",
       "icon": "build/icon.png",
       "identity": "-",

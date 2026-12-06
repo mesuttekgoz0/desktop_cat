@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Kedicik — iskelet denemesi</title>
+  <style>
+    :root { --z: 3; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 18px; display: flex; gap: 22px; align-items: flex-start;
+      background: #2b2420; color: #f3e6da;
+      font: 13px/1.4 "Segoe UI", system-ui, sans-serif; user-select: none;
+    }
+    #frame { width: calc(140px * var(--z)); height: calc(140px * var(--z)); flex: none; }
+    #nest {
+      position: relative; width: 140px; height: 140px; transform: scale(var(--z)); transform-origin: 0 0;
+      border-radius: 34px; overflow: hidden; isolation: isolate; background: #f6dccb;
+    }
+    .room { position: absolute; inset: 0; z-index: -1; background-size: cover; background-position: center;
+      opacity: 0; transition: opacity 1s ease; }
+    #nest[data-time="day"] .room[data-t="day"], #nest[data-time="dusk"] .room[data-t="dusk"],
+    #nest[data-time="night"] .room[data-t="night"] { opacity: 1; }
+    #nest::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 20; pointer-events: none;
+      box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.5), inset 0 0 14px rgba(120,70,50,.10); }
+    .bed { position: absolute; pointer-events: none; }
+    #cat { position: absolute; width: 0; height: 0; }   /* yalnızca poz sınıflarını taşır */
+    /* ortam.js katmanları (src/style.css ile aynı) */
+    .ortam { position: absolute; left: 0; top: 0; width: 140px; height: 140px; pointer-events: none;
+      opacity: 0; transition: opacity 1s ease; mix-blend-mode: screen; }
+    .ortam.floor { z-index: 0; }
+    #nest[data-time="day"] .ortam[data-t="day"], #nest[data-time="dusk"] .ortam[data-t="dusk"],
+    #nest[data-time="night"] .ortam[data-t="night"] { opacity: 1; }
+    .ortam-air { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+    .ortam-air .mote { position: absolute; left: -1px; top: -1px; width: 2px; height: 2px; border-radius: 50%;
+      background: rgba(255,252,236,.95); box-shadow: 0 0 2px rgba(255,244,210,.9); opacity: 0; display: none; }
+    .ortam-air.motes-on .mote { display: block; }
+    .ortam-bed { position: absolute; z-index: 0; pointer-events: none; border-radius: 50%;
+      background: radial-gradient(closest-side, rgba(110,60,40,.34) 45%, rgba(110,60,40,.14) 75%, rgba(110,60,40,0)); }
+    #nest[data-time="night"] .ortam-bed { opacity: .75; }
+    body.no-ortam .ortam, body.no-ortam .ortam-air, body.no-ortam .ortam-bed, body.no-ortam .esya { display: none; }
+    /* esyalar.js katmanları (src/style.css ile aynı) */
+    .esya { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 1s ease; }
+    .esya canvas { position: absolute; left: 0; top: 0; }
+    .esya-clock { position: absolute; }
+    .esya.glow { mix-blend-mode: screen; }
+    #nest[data-time="day"] .esya[data-t="day"], #nest[data-time="dusk"] .esya[data-t="dusk"],
+    #nest[data-time="night"] .esya[data-t="night"] { opacity: 1; }
+    #nest[data-time="dusk"] .esya.glow[data-t="dusk"] { opacity: .6; }
+
+    #panel { display: grid; gap: 12px; min-width: 280px; }
+    .row { display: grid; gap: 5px; }
+    .row > span { color: #c9b4a2; font-size: 12px; }
+    .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+    .seg button {
+      border: 1px solid #6b5444; background: #3a302a; color: #f3e6da; border-radius: 7px;
+      padding: 5px 10px; font: inherit; cursor: pointer;
+    }
+    .seg button[aria-pressed="true"] { background: #e8a25e; border-color: #e8a25e; color: #2b2420; }
+    #info { color: #a8927f; font-size: 12px; max-width: 300px; }
+  </style>
+</head>
+<body>
+  <div id="frame">
+    <div id="nest" data-time="day">
+      <div class="room" data-t="day"></div><div class="room" data-t="dusk"></div><div class="room" data-t="night"></div>
+      <img id="bedBack" class="bed" alt="">
+      <div id="cat"></div>
+    </div>
+  </div>
+
+  <div id="panel">
+    <div class="row"><span>Poz</span>
+      <div class="seg" data-key="pose">
+        <button data-v="idle">Dur</button><button data-v="roam">Gezsin</button><button data-v="run">Koş</button>
+        <button data-v="sleep">Uyu</button><button data-v="eat">Ye</button><button data-v="groom">Yalan</button>
+        <button data-v="crouch">Pusu</button><button data-v="bat">Pati</button><button data-v="lookup">Yukarı bak</button>
+        <button data-v="happy">Mırla</button><button data-v="jump">Zıpla</button><button data-v="face">Bize bak</button>
+        <button data-v="sit">Otur</button><button data-v="loaf">Ekmek</button><button data-v="stretch">Gerin</button>
+        <button data-v="knead">Yoğur</button><button data-v="chase">Kuyruk kovala</button>
+      </div></div>
+    <div class="row"><span>Saat</span>
+      <div class="seg" data-key="time">
+        <button data-v="day">Gündüz</button><button data-v="dusk">Akşam</button><button data-v="night">Gece</button>
+      </div></div>
+    <div class="row"><span>Yakınlaştırma (1× = uygulamadaki gerçek boy)</span>
+      <div class="seg" data-key="zoom">
+        <button data-v="1">1×</button><button data-v="2">2×</button><button data-v="3">3×</button><button data-v="4">4×</button>
+      </div></div>
+    <div id="info">Uygulamadaki 2D kedinin poz sınıfları (#cat.sleep, .eat …) burada düğmelerle verilir;
+      3D iskelet (src/kedi/rig3d.js) bunları okuyup pozu kendisi çözer.</div>
+  </div>
+
+  <script src="../src/kedi/sahne-veri.js"></script>
+  <script src="../src/kedi/kedi3d-veri.js"></script>
+  <script src="iskelet.js"></script>
+  <script src="../src/ortam.js"></script>
+  <script src="../src/esyalar.js"></script>
+  <script type="module" src="../src/kedi/rig3d.js"></script>
+</body>
+</html>

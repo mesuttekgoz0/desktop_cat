@@ -1,2 +1,6 @@
 node_modules/
 dist/
+
+# 3D kedi: ham yapay zekâ modeli ve ara dosyalar (büyük; tools/cat3d ile yeniden üretilir)
+art/3d-girdi/*.glb
+art/3d/work/
