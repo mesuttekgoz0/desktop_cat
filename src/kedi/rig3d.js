@@ -231,8 +231,11 @@ async function start() {
   };
 
   let time = 0, phase = 0, nearSign = 1, chaseDir = 1;
+  // nefes ve kuyruk fazları her karede biriktirilir. "time × frekans" kullanılsaydı, frekans poz değişiminde
+  // yumuşakça değişirken (time büyüdükçe daha çok) faz yüzlerce tur atlar ve kedi titrerdi.
+  let breathPh = 0, tailPh = 0, tailPh2 = 0;
   const since = {};                  // zamanlı pozların başlangıcı (gerinme, kuyruk kovalama, ekmek)
-  function targets(k, air) {
+  function targets(k, air, yawVel) {
     const c = catEl.classList;
     for (const n of ['stretch', 'chase', 'loaf', 'sleep']) {
       if (c.contains(n)) { if (since[n] == null) { since[n] = time; if (n === 'chase') chaseDir = nearSign; } } else since[n] = null;
@@ -255,19 +258,23 @@ async function start() {
     const reach = look ? 1 : 0.55;
     T.pitch = air ? (rising ? (30 + 14 * reach) * clamp(-vy / 220, 0.5, 1) : clamp(16 - vy / 9, -12, 16))
       : bow ? -23 : 0;
-    T.pitchF = hindStretch ? -8 : 0;
+    T.pitchF = hindStretch ? 4 : 0;
     T.pitchS = sit ? 32 : 0;
     T.roll = sleep ? -8 * nearSign : 0;
     T.curl = sleep ? 30 * nearSign : chase ? 30 * chaseDir : 0;
     T.headTurn = sleep ? 30 * nearSign : chase ? 34 * chaseDir : 0;
     T.headRoll = sleep ? 16 * nearSign : sit ? 5 * nearSign : 0;      // yana eğik kafa (uykuda, otururken hafifçe)
-    T.walk = walking ? clamp(vel / 18, 0, 1) : chase ? 0.9 : 0;
+    // yerinde dönerken patiler sırayla kalkar (yoksa kedi döner tabla üstündeymiş gibi patileri yerde kayarak döner)
+    // (patiler yetişene kadar adım sürer: dönüş bitince yerde çarpık kalan pati kaymasın)
+    const turning = still && !sleep && !sit && !loaf && !knead && !stretch && !eat && !groom
+      && (Math.abs(yawVel) > 0.8 || plantOff.some((o) => Math.abs(o) > 0.06));
+    T.walk = walking ? clamp(vel / 18, 0, 1) : chase ? 0.9 : turning ? clamp(Math.abs(yawVel) * 0.3, 0, 0.75) : 0;
     T.run = walking && vel > 60 ? 1 : 0;
     // (oturunca gövde 32° kalktığı için kafa o kadar aşağı eğilir ki ileri baksın)
     T.head = air ? (look ? -6 : 10) : sleep ? 44 : eat ? 55 : groom ? 26 : bow ? -24 : hindStretch ? -10 : sit ? 26
       : knead ? 8 + 2 * Math.sin(time * 5.5) : loaf ? 8 : look ? -15 : bat ? 6 : crouch ? 6 : chase ? 10 : 0;
     T.bodyDy = sleep ? 0.2 : loaf ? 0.16 : sit ? 0.15 : eat ? 0.05 : groom ? 0.036 : land ? 0.049 : crouch ? 0.058
-      : bat ? 0.027 : knead ? 0.04 : chase ? 0.03 : bow ? 0.02 : happy ? 0.01 : 0;
+      : bat ? 0.027 : knead ? 0.04 : chase ? 0.03 : bow ? 0.02 : hindStretch ? 0.03 : happy ? 0.01 : walking || turning ? 0.016 : 0;
     T.tilt = eat ? 15 : sleep ? -2 : crouch ? 1.5 : knead ? 3 + 1.2 * Math.sin(time * 5.5) : 0;
     T.blink = (sleep || eat || groom || happy || knead || slowBlink || (bow && st > 0.4) || c.contains('blink')) ? 1 : 0;
     T.tailLift = sleep ? 96 : loaf ? 90 : sit ? 62 : air ? 40 : crouch ? 55 : chase ? 62 : bow ? -14 : walking ? 12 : 5;
@@ -302,7 +309,7 @@ async function start() {
       if (loaf) T.lx[i] = front ? -0.03 : 0.1;
       if (sit) T.lx[i] = front ? -0.15 : 0.05;              // ön ayaklar omuzların altında dik, arka patiler öne
       if (bow) T.lx[i] = front ? 0.22 : -0.02;              // gerinme: ön patiler ileri uzanır, popo havada
-      if (hindStretch) T.lx[i] = front ? 0.05 : -0.16;     // ... sonra arka bacaklar geriye
+      if (hindStretch) T.lx[i] = front ? 0.05 : -0.1;      // ... sonra arka bacaklar geriye (patiler yerde)
       if (knead && front) {                                // yoğurma: ön patiler sırayla basar
         const p = Math.max(0, Math.sin(time * 5.5 + (leg === 'FL' ? 0 : Math.PI)));
         T.lx[i] = 0.02 + 0.015 * p; T.ly[i] = 0.04 * p;
@@ -325,6 +332,9 @@ async function start() {
   const mPos = (obj, out) => out.setFromMatrixPosition(obj.matrixWorld).applyMatrix4(sceneInv);
   const mQuat = (obj, out) => { tmpM.multiplyMatrices(sceneInv, obj.matrixWorld).decompose(va, out, tmpS); return out; };
 
+  const SOFT_IK = 0.97;
+  const plantOff = [0, 0, 0, 0];                    // yerdeki patinin gövdeye göre dönüş farkı (yaw, radyan)
+  const legGap = { FL: 0, FR: 0, HL: 0, HR: 0 };   // patinin hedefe ulaşamadığı mesafe (denemeler için)
   const H = new THREE.Vector3(), K = new THREE.Vector3(), Tg = new THREE.Vector3(), dir = new THREE.Vector3();
   const perp = new THREE.Vector3(), hint = new THREE.Vector3();
   const qParent = new THREE.Quaternion(), qUp = new THREE.Quaternion(), qLo = new THREE.Quaternion();
@@ -335,7 +345,11 @@ async function start() {
     mPos(up, H);
     mQuat(up.parent, qParent);
     dir.copy(target).sub(H);
-    const d = clamp(dir.length(), Math.abs(L.L1 - L.L2) + 1e-4, (L.L1 + L.L2) * 0.999);
+    // yumuşak IK: hedef uzaklaştıkça bacak yavaş yavaş düzleşir. Sert sınırda diz, bacak tam gerildiği anda
+    // bir karede kilitlenip sıçrıyordu (arka bacaklar dururken bile neredeyse düz).
+    const need = dir.length(), reach = L.L1 + L.L2, soft = SOFT_IK * reach, slack = 0.999 * reach - soft;
+    const d = Math.max(Math.abs(L.L1 - L.L2) + 1e-4, need > soft ? soft + slack * (1 - Math.exp(-(need - soft) / slack)) : need);
+    legGap[k] = need - d;
     dir.normalize();
     const a = (L.L1 * L.L1 - L.L2 * L.L2 + d * d) / (2 * d);
     const h = Math.sqrt(Math.max(0, L.L1 * L.L1 - a * a));
@@ -369,10 +383,10 @@ async function start() {
     bodyT.copy(v2.copy(J).add(bodyT).sub(p).applyQuaternion(qr).add(p).sub(J));
     bodyQ.premultiply(qr);
   }
-  function pose(k, yawVel) {
+  function pose(k, yawVel, dYaw, dt, chasing) {
     for (const [name, b] of Object.entries(B)) { b.quaternion.copy(rest[name].q); b.position.copy(rest[name].p); }
     const run = P.run, walk = P.walk;
-    const breathe = Math.sin(time * 2 * Math.PI / lerp(3.3, 4.6, clamp(P.breath - 1, 0, 1))) * (1 - walk * 0.6);
+    const breathe = Math.sin(breathPh) * (1 - walk * 0.6);
     const bob = lerp(0.006, 0.014, run) * walk * (0.5 - 0.5 * Math.cos(phase * 4 * Math.PI));
     const dy = P.bodyDy + bob - 0.003 * P.breath * breathe;
     drop.set(0, -dy, 0);
@@ -410,12 +424,11 @@ async function start() {
     // Dik duran kuyrukta yana sallanma F ekseni etrafındadır (U etrafında döndürmek yalnızca burar).
     // Çocuk boğumlarda eksen ebeveynin dönüşüyle taşınır: kuyruk geriye yatınca F yukarıyı gösterir,
     // böylece aynı dalga yerde yatan kuyruğu yatay kıvırır (tailSide > 0: kedinin sağına sarılır).
-    const tw = time * P.tailFreq;
     addRot('tail_1', R, P.tailLift * D2R);
     for (let j = 1; j <= 5; j++) {
       const amp = P.tailAmp * (3 + 2.5 * j) * D2R * (reducedMotion ? 0.3 : 1);
-      addRot('tail_' + j, F, amp * Math.sin(tw - 0.7 * j) + P.tailSide * D2R * (j > 1 ? 1 : 0.7));
-      addRot('tail_' + j, R, (j > 1 ? P.tailCurl * D2R : 0) + 0.4 * amp * Math.sin(tw * 0.7 - 0.5 * j));
+      addRot('tail_' + j, F, amp * Math.sin(tailPh - 0.7 * j) + P.tailSide * D2R * (j > 1 ? 1 : 0.7));
+      addRot('tail_' + j, R, (j > 1 ? P.tailCurl * D2R : 0) + 0.4 * amp * Math.sin(tailPh2 - 0.5 * j));
     }
 
     // bacaklar: yürüyüş döngüsü + poz ofsetleri, IK ile yere bastır
@@ -438,6 +451,12 @@ async function start() {
       target.copy(L.ankle)
         .addScaledVector(F, stride * Math.sin(ph) + P.lx[i])
         .addScaledVector(U, lift * swing + P.ly[i]);
+      // dönüş: yerdeki pati dünyada sabit kalır (gövde döndükçe model uzayında ters döner), havadayken gövdeye yetişir.
+      // Adım atılmıyorsa (dururken, otururken) patiler yavaşça gövdeyle hizalanır.
+      if (P.walk < 0.05 || P.lock[i] < 0.5 || chasing) plantOff[i] *= Math.exp(-dt * 8);
+      else if (swing > 0) plantOff[i] *= Math.exp(-dt * 14);
+      else plantOff[i] = clamp(plantOff[i] - dYaw, -0.3, 0.3);
+      if (Math.abs(plantOff[i]) > 1e-4) target.applyAxisAngle(U, plantOff[i]);
       // kilit 0: bacak gövdeyle birlikte hareket eder (havada, pati atarken)
       const free = 1 - P.lock[i];
       target.lerp(toBody(bodyTarget.copy(target)), free);
@@ -476,13 +495,18 @@ async function start() {
     } else {
       [head.yaw, head.v] = spring(head.yaw, head.v, head.yaw + err, 9, dt);
     }
-    const yawVel = (head.yaw - lastYaw) / Math.max(dt, 1e-3); lastYaw = head.yaw;
+    const dYaw = head.yaw - lastYaw, yawVel = dYaw / Math.max(dt, 1e-3); lastYaw = head.yaw;
     if (!chasing && Math.abs(Math.cos(head.yaw)) > 0.2) nearSign = Math.cos(head.yaw) > 0 ? 1 : -1;
 
-    targets(k, air);
+    targets(k, air, chasing ? 0 : yawVel);
     const gap = settle(dt);
     const vel = k.vel != null ? k.vel : 0;
-    phase = (phase + dt * lerp(1.5, 3.2, P.run) * (0.4 + 0.6 * P.walk) * (vel > 0 ? clamp(vel / 34, 0.5, 1.6) : 1)) % 1;
+    // yerinde dönerken adımlar dönüş hızıyla sıklaşır (yavaş adımla pati gövdeye yetişemez)
+    const stepRate = vel > 0 ? clamp(vel / 34, 0.5, 1.6) : chasing ? 1 : 1 + clamp(Math.abs(yawVel) / 4, 0, 1.2);
+    phase = (phase + dt * lerp(1.5, 3.2, P.run) * (0.4 + 0.6 * P.walk) * stepRate) % 1;
+    breathPh = (breathPh + dt * 2 * Math.PI / lerp(3.3, 4.6, clamp(P.breath - 1, 0, 1))) % (2 * Math.PI);
+    tailPh = (tailPh + dt * P.tailFreq) % (2 * Math.PI);
+    tailPh2 = (tailPh2 + dt * 0.7 * P.tailFreq) % (2 * Math.PI);
     mat.map = P.blink > 0.5 ? closedMap : openMap;
 
     // yerleşim: patilerin bastığı nokta, derinliğe göre ölçek, zıplama
@@ -528,7 +552,7 @@ async function start() {
     // derinlik: odanın gerisindeyken kedi oda rengine hafifçe karışır (havadaki ışık)
     mat.emissive.copy(lightNow.haze).multiplyScalar(0.1 * clamp(k.z || 0, 0, 1));
 
-    pose(k, yawVel);
+    pose(k, yawVel, dYaw, dt, chasing);
     renderer.render(scene, camera);
     if (!shown) { shown = true; document.documentElement.classList.add('cat3d'); }
     return gap > 0.6 || Math.abs(err) > 0.02 || Math.abs(head.v) > 0.05 || lightGap > 0.01 || chasing;
@@ -541,6 +565,12 @@ async function start() {
     const m = MOUTH.clone().applyMatrix4(headRestInv).applyMatrix4(B.head.matrixWorld);
     return { x: m.x, y: room().NEST - m.y };
   };
+  // bir kemiğin eklem noktası (yuva pikseli, y aşağı) ve dinlenme pozundaki bacak uzunlukları: denemeler için
+  window.__cat3d.bone = (name) => {
+    const p = new THREE.Vector3().setFromMatrixPosition(B[name].matrixWorld);
+    return { x: p.x, y: room().NEST - p.y };
+  };
+  window.__cat3d.legGap = (leg) => legGap[leg] * PX_PER_UNIT * SIZE * room().scaleAt((window.__kedi.cat || {}).z || 0);
 
   window.__catTick = tick;
   window.__cat3d.ready = true;
